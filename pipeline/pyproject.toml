@@ -1,0 +1,20 @@
+[project]
+name = "wikiverse"
+version = "0.1.0"
+description = "Offline pipeline that turns Wikipedia dumps into a streamable 3D universe"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb",
+    "numpy",
+    "pyarrow",
+    "python-igraph>=1.0.0",
+    "scipy>=1.18.1",
+    "umap-learn>=0.6.0",
+]
+
+[project.scripts]
+wikiverse = "wikiverse.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

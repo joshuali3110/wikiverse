@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wikiverse</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <div id="searchbox">
+      <input id="search" placeholder="Search articles…" autocomplete="off" spellcheck="false">
+      <ul id="results"></ul>
+    </div>
+    <section id="info" hidden></section>
+  </div>
+  <div id="tooltip" hidden></div>
+  <div id="status">Loading…</div>
+  <div id="help">drag orbit · right-drag pan · scroll zoom · click a star · <kbd>Esc</kbd> clear · <kbd>L</kbd> labels · <kbd>B</kbd> bloom · <kbd>I</kbd> in-link arcs</div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

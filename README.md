@@ -34,13 +34,27 @@ The default dump is `simplewiki-20261101`. Use `--wiki enwiki --date YYYYMMDD` t
 
 Edges are links written in the article's own wikitext: prose, infobox fields, lists and `{{Main}}`/`{{See also}}`. Links that templates add (navboxes, sidebars, flags) are left out, as are links inside `<ref>` citations.
 
-## Prototype viewer
+## Prototype viewer and path search
 
 ```sh
-python3 -m http.server 8765 --bind 127.0.0.1   # from the repo root
-open http://127.0.0.1:8765/viewer/
+cd pipeline
+uv run wikiverse serve            # http://127.0.0.1:8765/viewer/  (viewer + data + path API)
 ```
 
-URL params: `?article=Jazz` selects an article and flies to it, `?bloom=1` starts with bloom on (it is off by default; press B to toggle), and `?dump=<wiki>-<date>` loads a different bundle. You can tune the visuals in the `STYLE` block at the top of `viewer/main.js`.
+`serve` loads the graph's CSR arrays and serves three things: `/viewer/`, `/data/build/`, and `GET /api/path?from=<title|idx>&to=<title|idx>`. That endpoint returns the shortest chain of links using a bidirectional BFS, which takes under a millisecond on simplewiki. A plain static server still runs the viewer, but path search then shows a "start the API server" message.
+
+Viewer URL params:
+- `?article=Jazz` selects an article and flies to it.
+- `?from=Jazz&to=Photosynthesis` runs a path search on load.
+- `?bloom=1` starts with bloom on (it is off by default; press B to toggle).
+- `?dump=<wiki>-<date>` loads a different bundle.
+
+Keys: `/` search, `Esc` clear selection, `L` labels, `B` bloom, `I` in-link arcs, `P` path panel. You can tune the visuals in the `STYLE` block at the top of `viewer/main.js`.
 
 This viewer loads the whole graph at once, which works for simplewiki. Running enwiki needs octree tiles and sharded adjacency data.
+
+## Tests
+
+```sh
+cd pipeline && uv run pytest -q
+```

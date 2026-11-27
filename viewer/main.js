@@ -6,6 +6,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 
 const OUT_COLOR = new THREE.Color(0x5cd0ff);
 const IN_COLOR = new THREE.Color(0xffa040);
@@ -350,6 +353,10 @@ function renderPanel(i) {
       <button class="close" title="Close (Esc)" aria-label="Close and deselect">×</button>
     </header>
     <div class="where"></div>
+    <div class="path-actions">
+      <button data-end="from" title="Use as the start of a path search">Path from here</button>
+      <button data-end="to" title="Use as the end of a path search">Path to here</button>
+    </div>
     <div class="tabs">
       <button class="tab out" data-dir="out">↗ ${fmt(data.outOff[i + 1] - data.outOff[i])} out</button>
       <button class="tab in" data-dir="in">↙ ${fmt(data.inOff[i + 1] - data.inOff[i])} in</button>
@@ -376,6 +383,7 @@ function renderPanel(i) {
   link.href = meta.wiki_base + encodeURIComponent(title.replaceAll(' ', '_'));
   q('.where').textContent = `${communityName(0, data.comm0[i])} › ${communityName(1, data.comm1[i])}`;
   q('.close').onclick = () => select(-1);
+  for (const btn of info.querySelectorAll('.path-actions button')) btn.onclick = () => setPathEnd(btn.dataset.end, i);
   const arcBox = q('.arc-toggle input');
   arcBox.checked = showIn;
   arcBox.onchange = () => setShowIn(arcBox.checked);
@@ -433,14 +441,23 @@ function renderList(i) {
 // ---------------------------------------------------------------- camera flight
 let flight = null;
 function flyTo(i) {
-  const target = pos(i);
-  const dist = THREE.MathUtils.clamp(sizes[i] * STYLE.sizeScale * 40, 40, 300);
+  flyToPoint(pos(i), THREE.MathUtils.clamp(sizes[i] * STYLE.sizeScale * 40, 40, 300));
+}
+function flyToPoint(target, dist) {
   const dir = camera.position.clone().sub(controls.target).normalize();
   flight = {
     t0: performance.now(), dur: 1400,
-    fromT: controls.target.clone(), toT: target,
+    fromT: controls.target.clone(), toT: target.clone(),
     fromP: camera.position.clone(), toP: target.clone().addScaledVector(dir, dist),
   };
+}
+// Fit a set of nodes in view (used to show a whole path).
+function frameNodes(ids) {
+  const box = new THREE.Box3();
+  for (const j of ids) box.expandByPoint(pos(j));
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  const fit = sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2));
+  flyToPoint(sphere.center, Math.max(fit * 1.15, 80));
 }
 function stepFlight(now) {
   if (!flight) return;
@@ -503,45 +520,266 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   if (i >= 0) select(i);
 });
 
-// ---------------------------------------------------------------- search
+// ---------------------------------------------------------------- autocomplete (search + path fields)
 const lowerTitles = titles.map((t) => t.toLowerCase());
-const searchEl = $('search'), resultsEl = $('results');
-let results = [], active = 0;
-function renderResults() {
-  resultsEl.innerHTML = '';
-  results.forEach((i, k) => {
-    const li = Object.assign(document.createElement('li'), { textContent: titles[i] });
-    if (k === active) li.className = 'active';
-    li.onmousedown = (ev) => { ev.preventDefault(); choose(i); };
-    resultsEl.append(li);
+
+function titleMatches(text, limit = 10) {
+  const q = text.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const hits = [];
+  for (let i = 0; i < N && hits.length < 400; i++) if (lowerTitles[i].startsWith(q)) hits.push(i);
+  hits.sort((a, b) => (lowerTitles[b] === q) - (lowerTitles[a] === q) || sizes[b] - sizes[a]);
+  return hits.slice(0, limit);
+}
+
+// Prefix-match dropdown under `input`; calls onChoose(idx) when a title is picked.
+function autocomplete(input, list, onChoose) {
+  let results = [], active = 0;
+  const render = () => {
+    list.replaceChildren(...results.map((i, k) => {
+      const li = Object.assign(document.createElement('li'), { textContent: titles[i] });
+      if (k === active) li.className = 'active';
+      li.onmousedown = (ev) => { ev.preventDefault(); choose(i); };
+      return li;
+    }));
+  };
+  const choose = (i) => { results = []; render(); input.value = titles[i]; onChoose(i); };
+  input.addEventListener('input', () => { results = titleMatches(input.value); active = 0; render(); });
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown') { active = Math.min(active + 1, results.length - 1); render(); ev.preventDefault(); }
+    else if (ev.key === 'ArrowUp') { active = Math.max(active - 1, 0); render(); ev.preventDefault(); }
+    else if (ev.key === 'Enter' && results.length) { ev.preventDefault(); choose(results[active]); }
+    else if (ev.key === 'Escape') { results = []; render(); input.blur(); }
+  });
+  input.addEventListener('blur', () => setTimeout(() => { results = []; render(); }, 100));
+}
+
+const searchEl = $('search');
+autocomplete(searchEl, $('results'), (i) => { searchEl.blur(); select(i); });
+
+// ---------------------------------------------------------------- path search
+const PATH_COLOR = new THREE.Color(0xffd36b);
+const pathGroup = new THREE.Group();
+scene.add(pathGroup);
+const pathState = { from: -1, to: -1, path: null, line: null, tour: null, requestId: 0 };
+const pathPanel = $('pathpanel'), pathOpenBtn = $('path-open'), pathResultEl = $('path-result');
+const pathFields = { from: $('path-from'), to: $('path-to') };
+
+// Gold route as a screen-space fat line (WebGL ignores lineWidth on regular lines).
+// Pulses travel from start to end, i.e. in the direction you click through links.
+const PATH_LINE_PX = 3;
+
+function buildPathLine(path) {
+  const SEG = 40;
+  const pts = [], along = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), mid = new THREE.Vector3(), ctrl = new THREE.Vector3();
+  const dir = new THREE.Vector3(), side = new THREE.Vector3(), q = new THREE.Vector3();
+  pos(path[0], a);
+  pts.push(a.x, a.y, a.z);
+  along.push(0);
+  for (let h = 0; h < path.length - 1; h++) {
+    pos(path[h], a);
+    pos(path[h + 1], b);
+    dir.subVectors(b, a);
+    const len = dir.length() || 1;
+    side.crossVectors(dir, Math.abs(dir.y / len) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize();
+    mid.addVectors(a, b).multiplyScalar(0.5);
+    ctrl.copy(mid).addScaledVector(side, len * 0.12);
+    for (let s = 1; s <= SEG; s++) {
+      const t = s / SEG, u = 1 - t;
+      q.set(0, 0, 0).addScaledVector(a, u * u).addScaledVector(ctrl, 2 * u * t).addScaledVector(b, t * t);
+      pts.push(q.x, q.y, q.z);
+      along.push(h + t);
+    }
+  }
+  const geo = new LineGeometry();
+  geo.setPositions(pts);
+  geo.setColors(new Array(pts.length).fill(1));
+  const mat = new LineMaterial({
+    vertexColors: true, linewidth: PATH_LINE_PX, worldUnits: false,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const line = new Line2(geo, mat);
+  line.frustumCulled = false;
+  line.userData.along = Float32Array.from(along);
+  return line;
+}
+
+// Per-frame pulse: recolor segment endpoints (a path is only a few hundred vertices).
+function animatePath(seconds) {
+  const line = pathState.line;
+  if (!line) return;
+  const along = line.userData.along;
+  const data = line.geometry.attributes.instanceColorStart.data; // interleaved: start rgb, end rgb
+  const arr = data.array;
+  const glow = (x) => {
+    const phase = (((x * 1.5 - seconds * 0.7) % 1) + 1) % 1;
+    return 0.5 + 1.6 * THREE.MathUtils.smoothstep(phase, 0.7, 1.0);
+  };
+  for (let k = 0; k < along.length - 1; k++) {
+    const g0 = glow(along[k]), g1 = glow(along[k + 1]), o = 6 * k;
+    arr[o] = PATH_COLOR.r * g0; arr[o + 1] = PATH_COLOR.g * g0; arr[o + 2] = PATH_COLOR.b * g0;
+    arr[o + 3] = PATH_COLOR.r * g1; arr[o + 4] = PATH_COLOR.g * g1; arr[o + 5] = PATH_COLOR.b * g1;
+  }
+  data.needsUpdate = true;
+}
+
+function buildPathMarkers(path) {
+  const p = new Float32Array(path.length * 3), c = new Float32Array(path.length * 3), s = new Float32Array(path.length);
+  path.forEach((j, k) => {
+    p.set([positions[3 * j], positions[3 * j + 1], positions[3 * j + 2]], 3 * k);
+    c.set([PATH_COLOR.r, PATH_COLOR.g, PATH_COLOR.b], 3 * k);
+    const end = k === 0 || k === path.length - 1;
+    s[k] = Math.max(sizes[j] * (end ? 2.2 : 1.6), end ? 9 : 6);
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  geo.setAttribute('size', new THREE.BufferAttribute(s, 1));
+  const pts = new THREE.Points(geo, markerMat);
+  pts.frustumCulled = false;
+  return pts;
+}
+
+function clearPath() {
+  stopTour();
+  pathState.path = null;
+  pathState.line = null;
+  for (const child of [...pathGroup.children]) {
+    pathGroup.remove(child); // CSS2DObjects remove their DOM element on 'removed'
+    child.geometry?.dispose();
+    if (child.isLine2) child.material.dispose();
+  }
+}
+
+function drawPath(path) {
+  clearPath();
+  pathState.path = path;
+  pathState.line = buildPathLine(path);
+  pathGroup.add(pathState.line, buildPathMarkers(path));
+  path.forEach((j, k) => {
+    // CSS2DRenderer owns the outer element's transform, so style an inner span.
+    const el = document.createElement('div');
+    const tag = Object.assign(document.createElement('span'), { className: 'path-label' });
+    tag.innerHTML = `<b>${k + 1}</b>`;
+    tag.append(titles[j]);
+    el.append(tag);
+    const obj = new CSS2DObject(el);
+    pos(j, obj.position);
+    pathGroup.add(obj);
   });
 }
-function choose(i) {
-  results = [];
-  renderResults();
-  searchEl.value = titles[i];
-  searchEl.blur();
-  select(i);
+
+function setPathEnd(end, i, { run = true } = {}) {
+  pathState[end] = i;
+  pathFields[end].value = i >= 0 ? titles[i] : '';
+  openPathPanel();
+  if (run && pathState.from >= 0 && pathState.to >= 0) findPath();
 }
-searchEl.addEventListener('input', () => {
-  const q = searchEl.value.trim().toLowerCase();
-  results = [];
-  active = 0;
-  if (q.length >= 2) {
-    const hits = [];
-    for (let i = 0; i < N && hits.length < 400; i++) if (lowerTitles[i].startsWith(q)) hits.push(i);
-    hits.sort((a, b) => (lowerTitles[b] === q) - (lowerTitles[a] === q) || sizes[b] - sizes[a]);
-    results = hits.slice(0, 10);
+
+function openPathPanel() {
+  pathPanel.hidden = false;
+  pathOpenBtn.hidden = true;
+}
+
+function closePathPanel() {
+  clearPath();
+  pathPanel.hidden = true;
+  pathOpenBtn.hidden = false;
+  pathResultEl.replaceChildren();
+}
+
+function pathMessage(text, cls = '') {
+  pathResultEl.replaceChildren(Object.assign(document.createElement('p'), { className: `msg ${cls}`, textContent: text }));
+}
+
+async function findPath() {
+  const { from, to } = pathState;
+  if (from < 0 || to < 0) return pathMessage('Pick both articles from the suggestions.', 'warn');
+  clearPath();
+  pathMessage('Searching…');
+  const requestId = ++pathState.requestId;
+  let body;
+  try {
+    const res = await fetch(`/api/path?dump=${encodeURIComponent(dump)}&from=${from}&to=${to}`);
+    body = await res.json();
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+  } catch (err) {
+    if (requestId !== pathState.requestId) return;
+    return pathMessage(
+      `Path search needs the API server. Start it with “uv run wikiverse serve” in pipeline/ and open the viewer from it. (${err.message})`,
+      'error');
   }
-  renderResults();
-});
-searchEl.addEventListener('keydown', (ev) => {
-  if (ev.key === 'ArrowDown') { active = Math.min(active + 1, results.length - 1); renderResults(); ev.preventDefault(); }
-  else if (ev.key === 'ArrowUp') { active = Math.max(active - 1, 0); renderResults(); ev.preventDefault(); }
-  else if (ev.key === 'Enter' && results.length) choose(results[active]);
-  else if (ev.key === 'Escape') { results = []; renderResults(); searchEl.blur(); }
-});
-searchEl.addEventListener('blur', () => setTimeout(() => { results = []; renderResults(); }, 100));
+  if (requestId !== pathState.requestId) return; // a newer search started meanwhile
+  if (!body.path) return pathMessage(body.reason ?? 'No path found.', 'warn');
+  drawPath(body.path);
+  renderPathResult(body);
+  frameNodes(body.path);
+}
+
+function renderPathResult(body) {
+  const summary = Object.assign(document.createElement('div'), { className: 'summary' });
+  summary.innerHTML = `<strong>${body.hops} ${body.hops === 1 ? 'click' : 'clicks'}</strong>
+    <span>${fmt(body.explored)} articles searched · ${body.ms} ms</span>`;
+  const actions = Object.assign(document.createElement('div'), { className: 'actions' });
+  const tourBtn = Object.assign(document.createElement('button'), { className: 'tour', textContent: '▶ Fly the path' });
+  tourBtn.onclick = () => (pathState.tour ? stopTour() : startTour());
+  const frameBtn = Object.assign(document.createElement('button'), { textContent: 'Show whole path' });
+  frameBtn.onclick = () => { stopTour(); frameNodes(pathState.path); };
+  actions.append(tourBtn, frameBtn);
+  const ol = Object.assign(document.createElement('ol'), { className: 'steps' });
+  body.path.forEach((j, k) => {
+    const li = Object.assign(document.createElement('li'), { textContent: titles[j], title: titles[j] });
+    li.dataset.step = k;
+    li.onclick = () => { stopTour(); select(j); };
+    ol.append(li);
+  });
+  pathResultEl.replaceChildren(summary, actions, ol);
+}
+
+// Camera tour: fly to each step, pause, continue. Any manual camera move stops it.
+function startTour() {
+  if (!pathState.path) return;
+  pathState.tour = { k: 0, waitUntil: null };
+  flyTo(pathState.path[0]);
+  updateTourUI();
+}
+function stopTour() {
+  if (!pathState.tour) return;
+  pathState.tour = null;
+  updateTourUI();
+}
+function stepTour(now) {
+  const t = pathState.tour;
+  if (!t || flight) return;
+  if (t.waitUntil === null) { t.waitUntil = now + 1100; return; }
+  if (now < t.waitUntil) return;
+  if (++t.k >= pathState.path.length) { stopTour(); return; }
+  t.waitUntil = null;
+  flyTo(pathState.path[t.k]);
+  updateTourUI();
+}
+function updateTourUI() {
+  const k = pathState.tour?.k ?? -1;
+  for (const li of pathResultEl.querySelectorAll('.steps li')) li.classList.toggle('current', Number(li.dataset.step) === k);
+  const btn = pathResultEl.querySelector('.tour');
+  if (btn) btn.textContent = pathState.tour ? '■ Stop' : '▶ Fly the path';
+}
+controls.addEventListener('start', () => stopTour());
+
+for (const end of ['from', 'to']) {
+  const input = pathFields[end];
+  autocomplete(input, $(`path-${end}-results`), (i) => setPathEnd(end, i));
+  input.addEventListener('input', () => { pathState[end] = -1; }); // typed text no longer matches the pick
+}
+$('path-swap').onclick = () => {
+  const { from, to } = pathState;
+  setPathEnd('from', to, { run: false });
+  setPathEnd('to', from);
+};
+$('path-go').onclick = () => findPath();
+pathPanel.querySelector('.close').onclick = () => closePathPanel();
+pathOpenBtn.onclick = () => { openPathPanel(); pathFields.from.focus(); };
 
 // ---------------------------------------------------------------- keys, resize, loop
 let bloomOn = new URLSearchParams(location.search).get('bloom') === '1';
@@ -556,6 +794,7 @@ addEventListener('keydown', (ev) => {
   else if (k === 'l') labelsOn = !labelsOn;
   else if (k === 'b') bloomOn = !bloomOn;
   else if (k === 'i') setShowIn(!showIn);
+  else if (k === 'p') { if (pathPanel.hidden) { openPathPanel(); pathFields.from.focus(); ev.preventDefault(); } else closePathPanel(); }
   else if (k === '/') { ev.preventDefault(); searchEl.focus(); }
 });
 
@@ -569,10 +808,16 @@ addEventListener('resize', () => {
   starUniforms.uFocal.value = focal;
 });
 
-const initial = new URLSearchParams(location.search).get('article');
+const urlParams = new URLSearchParams(location.search);
+const initial = urlParams.get('article');
 if (initial) {
   const i = titles.indexOf(initial);
   if (i >= 0) select(i);
+}
+// ?from=Title&to=Title runs a path search on load.
+if (urlParams.has('from') || urlParams.has('to')) {
+  setPathEnd('from', titles.indexOf(urlParams.get('from') ?? ''), { run: false });
+  setPathEnd('to', titles.indexOf(urlParams.get('to') ?? ''));
 }
 
 status.textContent = `${N.toLocaleString()} articles · ${meta.edges.toLocaleString()} links · ${meta.dump}`;
@@ -580,6 +825,8 @@ status.classList.add('corner');
 
 renderer.setAnimationLoop((now) => {
   stepFlight(now);
+  stepTour(now);
+  animatePath(now / 1000);
   controls.update();
   updateLabels();
   if (bloomOn) composer.render(); else renderer.render(scene, camera);

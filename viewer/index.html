@@ -18,13 +18,35 @@
   <div id="hud">
     <div id="searchbox">
       <input id="search" placeholder="Search articles…" autocomplete="off" spellcheck="false">
-      <ul id="results"></ul>
+      <ul id="results" class="results"></ul>
     </div>
     <section id="info" hidden></section>
   </div>
+  <button id="path-open" title="Find the shortest chain of links between two articles (P)">⇢ Path search</button>
+  <section id="pathpanel" hidden>
+    <header>
+      <h2>Shortest path</h2>
+      <button class="close" title="Close and clear (P)" aria-label="Close path search">×</button>
+    </header>
+    <div class="ends">
+      <div class="field">
+        <span class="dot from" aria-hidden="true"></span>
+        <input id="path-from" placeholder="From article…" autocomplete="off" spellcheck="false">
+        <ul id="path-from-results" class="results"></ul>
+      </div>
+      <div class="field">
+        <span class="dot to" aria-hidden="true"></span>
+        <input id="path-to" placeholder="To article…" autocomplete="off" spellcheck="false">
+        <ul id="path-to-results" class="results"></ul>
+      </div>
+      <button id="path-swap" title="Swap start and end" aria-label="Swap start and end">⇅</button>
+    </div>
+    <button id="path-go">Find path</button>
+    <div id="path-result"></div>
+  </section>
   <div id="tooltip" hidden></div>
   <div id="status">Loading…</div>
-  <div id="help">drag orbit · right-drag pan · scroll zoom · click a star · <kbd>Esc</kbd> clear · <kbd>L</kbd> labels · <kbd>B</kbd> bloom · <kbd>I</kbd> in-link arcs</div>
+  <div id="help">drag orbit · right-drag pan · scroll zoom · click a star · <kbd>Esc</kbd> clear · <kbd>L</kbd> labels · <kbd>B</kbd> bloom · <kbd>I</kbd> in-link arcs · <kbd>P</kbd> path</div>
   <script type="module" src="main.js"></script>
 </body>
 </html>

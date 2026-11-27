@@ -1,6 +1,8 @@
 :root {
   --bg: #02030a;
   --panel: rgba(10, 14, 28, 0.82);
+  --panel-solid: #0b1020;
+  --path: #ffd36b;
   --border: rgba(140, 170, 255, 0.18);
   --text: #dfe6ff;
   --muted: #8a96b8;
@@ -16,10 +18,10 @@ canvas { display: block; }
 #searchbox { position: relative; }
 #search { width: 100%; padding: 10px 12px; font: inherit; font-size: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; outline: none; backdrop-filter: blur(6px); }
 #search:focus { border-color: rgba(140, 170, 255, 0.5); }
-#results { list-style: none; margin: 4px 0 0; padding: 0; position: absolute; left: 0; right: 0; z-index: 2; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; backdrop-filter: blur(6px); }
-#results:empty { display: none; }
-#results li { padding: 7px 12px; font-size: 13px; cursor: pointer; }
-#results li:hover, #results li.active { background: rgba(140, 170, 255, 0.14); }
+.results { list-style: none; margin: 4px 0 0; padding: 0; position: absolute; left: 0; right: 0; top: 100%; z-index: 2; background: var(--panel-solid); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.results:empty { display: none; }
+.results li { padding: 7px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.results li:hover, .results li.active { background: rgba(140, 170, 255, 0.14); }
 
 #info { display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font-size: 13px; backdrop-filter: blur(6px); }
 #info[hidden] { display: none; }
@@ -68,3 +70,51 @@ kbd { font: inherit; padding: 0 4px; border: 1px solid var(--border); border-rad
 .label.l1 { font-size: 12px; color: rgba(200, 212, 245, 0.8); }
 
 @media (max-width: 600px) { #help { display: none; } }
+
+/* ---- info panel: path shortcuts */
+#info .path-actions { display: flex; gap: 6px; margin: -4px 0 10px; }
+#info .path-actions button { flex: 1; padding: 4px 8px; font: inherit; font-size: 12px; color: var(--path); background: transparent; border: 1px solid rgba(255, 211, 107, 0.35); border-radius: 6px; cursor: pointer; }
+#info .path-actions button:hover { background: rgba(255, 211, 107, 0.1); }
+
+/* ---- path search panel (top right) */
+#path-open { position: fixed; top: 16px; right: 16px; z-index: 10; padding: 9px 14px; font: inherit; font-size: 13px; color: var(--path); background: var(--panel); border: 1px solid rgba(255, 211, 107, 0.35); border-radius: 8px; cursor: pointer; backdrop-filter: blur(6px); }
+#path-open:hover { background: rgba(40, 34, 14, 0.9); }
+#path-open[hidden] { display: none; }
+#pathpanel { position: fixed; top: 16px; right: 16px; z-index: 10; width: min(320px, calc(100vw - 32px)); max-height: calc(100vh - 60px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font-size: 13px; backdrop-filter: blur(6px); }
+#pathpanel[hidden] { display: none; }
+#pathpanel header { display: flex; align-items: center; margin-bottom: 10px; }
+#pathpanel h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 600; color: var(--path); }
+#pathpanel .close { width: 26px; height: 26px; margin: -3px -6px 0 0; padding: 0; font-size: 20px; line-height: 1; color: var(--muted); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+#pathpanel .close:hover { color: var(--text); background: rgba(140, 170, 255, 0.14); }
+#pathpanel .ends { position: relative; display: flex; flex-direction: column; gap: 6px; padding-right: 34px; }
+#pathpanel .field { position: relative; display: flex; align-items: center; }
+#pathpanel .field input { flex: 1; min-width: 0; padding: 7px 10px 7px 26px; font: inherit; font-size: 13px; color: var(--text); background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border); border-radius: 6px; outline: none; }
+#pathpanel .field input:focus { border-color: rgba(255, 211, 107, 0.5); }
+#pathpanel .dot { position: absolute; left: 10px; width: 8px; height: 8px; border-radius: 50%; pointer-events: none; }
+#pathpanel .dot.from { border: 2px solid var(--path); }
+#pathpanel .dot.to { background: var(--path); }
+#path-swap { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; padding: 0; font-size: 15px; color: var(--muted); background: transparent; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+#path-swap:hover { color: var(--text); }
+#path-go { margin: 10px 0 0; padding: 7px 10px; font: inherit; font-weight: 600; color: #1a1406; background: var(--path); border: 0; border-radius: 6px; cursor: pointer; }
+#path-go:hover { filter: brightness(1.08); }
+#path-result { display: flex; flex-direction: column; min-height: 0; margin-top: 10px; }
+#path-result:empty { display: none; }
+#path-result .msg { margin: 0; color: var(--muted); line-height: 1.45; }
+#path-result .msg.warn { color: #ffc98a; }
+#path-result .msg.error { color: #ff9b9b; }
+#path-result .summary { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+#path-result .summary strong { color: var(--path); font-size: 15px; }
+#path-result .summary span { color: var(--muted); font-size: 11px; }
+#path-result .actions { display: flex; gap: 6px; margin-bottom: 8px; }
+#path-result .actions button { flex: 1; padding: 5px 8px; font: inherit; font-size: 12px; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+#path-result .actions button:hover { border-color: rgba(255, 211, 107, 0.5); }
+#path-result ol.steps { margin: 0; padding: 0; list-style: none; overflow-y: auto; min-height: 0; counter-reset: step; }
+#path-result ol.steps li { position: relative; padding: 4px 6px 4px 30px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; counter-increment: step; }
+#path-result ol.steps li::before { content: counter(step); position: absolute; left: 6px; width: 18px; text-align: center; color: #1a1406; background: var(--path); border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 18px; top: 4px; }
+#path-result ol.steps li:not(:last-child)::after { content: ""; position: absolute; left: 14.5px; top: 22px; height: calc(100% - 18px); border-left: 1px dashed rgba(255, 211, 107, 0.4); }
+#path-result ol.steps li:hover { background: rgba(255, 211, 107, 0.08); }
+#path-result ol.steps li.current { background: rgba(255, 211, 107, 0.16); color: var(--path); }
+
+/* ---- labels on path stars */
+.path-label { pointer-events: none; padding: 2px 7px 2px 3px; font-size: 12px; color: #fff3d1; background: rgba(30, 24, 8, 0.72); border: 1px solid rgba(255, 211, 107, 0.45); border-radius: 10px; white-space: nowrap; position: relative; top: -18px; display: inline-block; }
+.path-label b { display: inline-block; min-width: 16px; margin-right: 4px; color: #1a1406; background: var(--path); border-radius: 8px; text-align: center; font-size: 11px; }

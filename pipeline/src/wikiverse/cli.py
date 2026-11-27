@@ -47,11 +47,19 @@ def main() -> None:
     si = sub.add_parser("inspect", help="show an article's links")
     si.add_argument("title")
     si.add_argument("--limit", type=int, default=40)
+    ss = sub.add_parser("serve", help="serve the viewer, data bundle, and path-search API")
+    ss.add_argument("--host", default="127.0.0.1")
+    ss.add_argument("--port", type=int, default=8765)
     args = p.parse_args()
 
     dump = Dump(args.wiki, args.date, args.data_dir)
     if args.cmd == "inspect":
         _inspect(dump, args.title, args.limit)
+        return
+    if args.cmd == "serve":
+        from .serve import serve
+
+        serve(dump, args.host, args.port)
         return
     names = list(STAGES)
     todo = names[names.index(args.start):] if args.cmd == "all" else [args.cmd]

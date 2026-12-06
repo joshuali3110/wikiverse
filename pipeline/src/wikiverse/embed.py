@@ -44,10 +44,11 @@ def fastrp(w: sp.csr_matrix, dim: int, weights: tuple[float, ...], beta: float, 
     return emb
 
 
-def build_embedding(dump: Dump, dim: int = 128, seed: int = 42) -> None:
+def build_embedding(dump: Dump, dim: int = 512, seed: int = 42) -> None:
     t0 = time.time()
     g = load_graph(dump)
     w = topical_adjacency(g)
+    # dim 512 (was 128): less random-projection noise; clearly better neighbour scores in `wikiverse score`.
     emb = fastrp(w, dim=dim, weights=(0.0, 1.0, 1.0, 1.0), beta=-0.5, seed=seed)
 
     # Disambiguation pages: average of the pages they link to.

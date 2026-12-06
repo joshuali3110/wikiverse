@@ -13,10 +13,12 @@ import numpy as np
 
 from .config import Dump
 
+# n_neighbors / min_dist chosen with `wikiverse score` (2026-12-05): vs the old 25 / 0.25 they keep
+# more of each article's strongest links nearby, especially for broad articles and in the core.
 MEDIAN_RADIUS = 500.0  # median distance from the center, in world units (outlier islands sit far beyond)
 
 
-def build_layout(dump: Dump, n_neighbors: int = 25, min_dist: float = 0.25, seed: int | None = None) -> None:
+def build_layout(dump: Dump, n_neighbors: int = 15, min_dist: float = 0.1, seed: int | None = None) -> None:
     import umap  # slow import (numba)
 
     t0 = time.time()

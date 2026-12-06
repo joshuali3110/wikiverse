@@ -50,9 +50,17 @@ def main() -> None:
     ss = sub.add_parser("serve", help="serve the viewer, data bundle, and path-search API")
     ss.add_argument("--host", default="127.0.0.1")
     ss.add_argument("--port", type=int, default=8765)
+    sc = sub.add_parser("score", help="layout quality scores (neighbour preservation, colour agreement, core density)")
+    sc.add_argument("--positions", help="positions .npy to score (default: the layout stage output)")
+    sc.add_argument("--embedding", action="store_true", help="also score the FastRP embedding (cosine)")
     args = p.parse_args()
 
     dump = Dump(args.wiki, args.date, args.data_dir)
+    if args.cmd == "score":
+        from .score import run_score
+
+        run_score(dump, args.positions, args.embedding)
+        return
     if args.cmd == "inspect":
         _inspect(dump, args.title, args.limit)
         return

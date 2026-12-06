@@ -18,6 +18,7 @@ uv run wikiverse layout     # UMAP -> 3D positions
 uv run wikiverse export     # flat binary bundle for the prototype viewer
 uv run wikiverse all --from metrics   # run everything from a stage onward
 uv run wikiverse inspect "Photosynthesis"
+uv run wikiverse score --embedding   # layout quality: neighbour preservation, colour agreement, core density
 ```
 
 The default dump is `simplewiki-20261101`. Use `--wiki enwiki --date YYYYMMDD` to run on English Wikipedia.
@@ -28,7 +29,7 @@ The default dump is `simplewiki-20261101`. Use `--wiki enwiki --date YYYYMMDD` t
 | graph | `graph/nodes.parquet` (idx, page_id, title, text_len, is_disambig, out_deg, in_deg), `graph/edges.parquet` (src, dst, ord, in_lead), `graph/{out,in}_{offsets,targets,sources}.npy` |
 | metrics | `metrics/pagerank.npy` |
 | communities | `communities/membership.npy` (int32[levels, n]), `communities/communities.parquet` |
-| embed | `embed/fastrp.npy` (float32[n, 128]) |
+| embed | `embed/fastrp.npy` (float32[n, 512]) |
 | layout | `layout/positions.npy` (float32[n, 3], median radius 500) |
 | export | `viewer/*` (positions, colors, sizes, CSR links, titles, meta.json) |
 

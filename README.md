@@ -14,7 +14,7 @@ uv run wikiverse graph      # resolve redirects -> nodes.parquet, edges.parquet,
 uv run wikiverse metrics    # PageRank
 uv run wikiverse communities  # recursive Leiden hierarchy (4 levels)
 uv run wikiverse embed      # FastRP embeddings on the hub-down-weighted undirected graph
-uv run wikiverse layout     # UMAP -> 3D positions
+uv run wikiverse layout     # collapse template clones, UMAP -> 3D positions
 uv run wikiverse export     # flat binary bundle for the prototype viewer
 uv run wikiverse all --from metrics   # run everything from a stage onward
 uv run wikiverse inspect "Photosynthesis"
@@ -30,7 +30,7 @@ The default dump is `simplewiki-20261101`. Use `--wiki enwiki --date YYYYMMDD` t
 | metrics | `metrics/pagerank.npy` |
 | communities | `communities/membership.npy` (int32[levels, n]), `communities/communities.parquet` |
 | embed | `embed/fastrp.npy` (float32[n, 512]) |
-| layout | `layout/positions.npy` (float32[n, 3], median radius 500) |
+| layout | `layout/positions.npy` (float32[n, 3], median radius 500), `layout/clone_group.npy` (int32[n], template-clone group per node) |
 | export | `viewer/*` (positions, colors, sizes, CSR links, titles, meta.json) |
 
 Edges are links written in the article's own wikitext: prose, infobox fields, lists and `{{Main}}`/`{{See also}}`. Links that templates add (navboxes, sidebars, flags) are left out, as are links inside `<ref>` citations.

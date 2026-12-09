@@ -54,6 +54,13 @@ class _State:
 class Handler(SimpleHTTPRequestHandler):
     state: _State  # set on a subclass by serve()
 
+    def end_headers(self) -> None:
+        # Static files: make the browser revalidate every time (cheap 304 via Last-Modified),
+        # so a re-exported bundle shows up on a normal reload instead of a heuristically cached copy.
+        if urlparse(self.path).path.startswith(STATIC_PREFIXES):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def do_GET(self) -> None:
         url = urlparse(self.path)
         if url.path == "/":

@@ -26,6 +26,25 @@ MEDIAN_RADIUS = 500.0  # median distance from the center, in world units
 CLONE_COSINE = 0.98  # nodes this similar to a near neighbour are merged into one clone group
 CLONE_K = 16  # neighbours checked per node when finding clones
 CLONE_BALL = 0.6  # clone ball sigma = CLONE_BALL * median nearest-neighbour gap * size^(1/3)
+CORE_GAMMA = 0.85  # radial power inside the median radius: < 1 loosens the core (1 = off)
+
+
+def spread_core(pos: np.ndarray, gamma: float = CORE_GAMMA) -> np.ndarray:
+    """Push the core outward along each star's direction; leave the outskirts alone.
+
+    Inside the median radius, r -> median * (r / median)^gamma, which stretches every
+    neighbourhood by the same radial/tangential ratio (gamma). Outside it, r is
+    unchanged, so far-out galaxies keep their distance. A smooth blend joins the two.
+    Directions and the radial order of stars are preserved.
+    """
+    c = np.median(pos, axis=0)
+    v = pos - c
+    r = np.linalg.norm(v, axis=1)
+    med = np.median(r)
+    x = r / med
+    h = 1.0 / (1.0 + x**6)  # ~1 in the core, ~0 beyond the median radius
+    x_new = h * x**gamma + (1.0 - h) * x
+    return c + v * (x_new / np.maximum(x, 1e-12))[:, None]
 
 
 def find_clone_groups(emb: np.ndarray, threshold: float = CLONE_COSINE, k: int = CLONE_K) -> np.ndarray:
@@ -70,6 +89,7 @@ def build_layout(dump: Dump, n_neighbors: int = 15, min_dist: float = 0.1, seed:
     jitter = np.random.default_rng(0 if seed is None else seed).standard_normal((len(emb), 3))
     pos = rep_pos[rep_of] + np.where((size[rep_of] > 1)[:, None], jitter * sigma[:, None], 0.0)
 
+    pos = spread_core(pos)
     pos -= np.median(pos, axis=0)
     pos *= MEDIAN_RADIUS / np.median(np.linalg.norm(pos, axis=1))
 

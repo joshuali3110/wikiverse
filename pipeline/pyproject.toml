@@ -5,6 +5,7 @@ description = "Offline pipeline that turns Wikipedia dumps into a streamable 3D 
 requires-python = ">=3.12"
 dependencies = [
     "duckdb",
+    "networkit>=11.3",
     "numpy",
     "pyarrow",
     "python-igraph>=1.0.0",

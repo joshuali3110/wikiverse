@@ -24,6 +24,12 @@ from .graph import load_graph, topical_adjacency
 LEVELS = 4
 MIN_SPLIT = 300  # communities smaller than this are not subdivided further
 TOP_TITLES = 8  # names stored per community, most distinctive first
+# igraph's Leiden needs ~140 bytes per undirected edge (graph + weights + working memory), too much
+# for enwiki's ~200M edges in 24GB. Graphs above this size go to networkit's ParallelLeiden instead
+# (~80 bytes per edge). Its partitions differ from igraph's about as much as two igraph seeds do
+# (simplewiki: NMI 0.83 vs 0.85). It runs on one thread: with more, the same seed gives a different
+# partition every run, and on enwiki one thread is barely slower (140s vs ~110s). simplewiki stays on igraph.
+NETWORKIT_MIN_EDGES = 50_000_000
 
 
 def _inside_share(m: sp.csr_matrix, members: np.ndarray, member_mask: np.ndarray) -> np.ndarray:
@@ -51,63 +57,101 @@ def distinctive_order(
     return members[np.argsort(-score, kind="stable")]
 
 
-def _to_igraph(w: sp.csr_matrix) -> ig.Graph:
-    upper = sp.triu(w, k=1).tocoo()
-    graph = ig.Graph(n=w.shape[0], edges=np.column_stack([upper.row, upper.col]), directed=False)
-    graph.es["weight"] = upper.data.astype(np.float64)
-    return graph
+def _upper(w: sp.csr_matrix) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Upper-triangle edges (row < col) of a symmetric CSR matrix with sorted indices, row-major."""
+    rows = np.repeat(np.arange(w.shape[0], dtype=np.int32), np.diff(w.indptr))
+    keep = w.indices > rows
+    return rows[keep], w.indices[keep].astype(np.int32, copy=False), w.data[keep]
 
 
-def _leiden(graph: ig.Graph, resolution: float) -> np.ndarray:
-    part = graph.community_leiden(
-        objective_function="modularity", weights="weight", resolution=resolution, n_iterations=-1
-    )
-    return np.asarray(part.membership, dtype=np.int64)
+def _leiden(n: int, row: np.ndarray, col: np.ndarray, data: np.ndarray, resolution: float, seed: int) -> np.ndarray:
+    """Leiden (modularity) on an undirected weighted edge list; community ids 0..k-1."""
+    if len(row) >= NETWORKIT_MIN_EDGES:
+        import networkit as nk
+
+        nk.setNumberOfThreads(1)  # repeatable: same seed, same partition
+        nk.setSeed(seed, False)
+        graph = nk.GraphFromCoo((data, (row, col)), n=n, weighted=True, directed=False)
+        leiden = nk.community.ParallelLeiden(graph, randomize=True, gamma=resolution)
+        leiden.run()
+        part = np.asarray(leiden.getPartition().getVector(), dtype=np.int64)
+        del graph, leiden
+    else:
+        graph = ig.Graph(n=n, edges=np.column_stack([row, col]).astype(np.int64), directed=False)
+        part = np.asarray(graph.community_leiden(
+            objective_function="modularity", weights=data.astype(np.float64), resolution=resolution, n_iterations=-1
+        ).membership, dtype=np.int64)
+    return np.unique(part, return_inverse=True)[1]
+
+
+def _groups(labels: np.ndarray) -> list[np.ndarray]:
+    """Node ids per label 0..max (ascending ids within each group); label -1 is skipped."""
+    order = np.argsort(labels, kind="stable")
+    bounds = np.searchsorted(labels[order], np.arange(labels.max() + 2))
+    return [order[bounds[c]:bounds[c + 1]] for c in range(labels.max() + 1)]
 
 
 def build_communities(dump: Dump, resolution: float = 1.0, seed: int = 42) -> None:
     t0 = time.time()
     random.seed(seed)  # python-igraph draws from Python's RNG
     g = load_graph(dump)
-    pr = np.load(dump.build_dir / "metrics" / "pagerank.npy")
+    n = g.n
     w = topical_adjacency(g)
-    graph = _to_igraph(w)
     connected = np.diff(w.indptr) > 0
-
-    membership = np.full((LEVELS, g.n), -1, dtype=np.int32)
-    rows: list[dict] = []
-    member_mask = np.zeros(g.n, dtype=bool)
-    a = g.adjacency()
+    membership = np.full((LEVELS, n), -1, dtype=np.int32)
+    parents: list[list[int]] = [[] for _ in range(LEVELS)]  # parent id per community id, per level
 
     def add_level(level: int, nodes: np.ndarray, local: np.ndarray, parent: int, next_id: int) -> int:
         """Assign global ids (largest community first) to a local partition of `nodes`."""
         sizes = np.bincount(local)
-        for rank, c in enumerate(np.argsort(-sizes, kind="stable")):
-            members = nodes[local == c]
-            membership[level, members] = next_id
-            member_mask[members] = True
-            top = distinctive_order(w, a, members, member_mask, pr)[:TOP_TITLES]
-            member_mask[members] = False
-            rows.append({"level": level, "id": next_id, "parent": parent, "size": len(members),
-                         "label": g.titles[top[0]], "top_titles": [g.titles[i] for i in top]})
+        for c in np.argsort(-sizes, kind="stable"):
+            membership[level, nodes[local == c]] = next_id
+            parents[level].append(parent)
             next_id += 1
         return next_id
 
+    # Level 0 on every connected node. Unconnected nodes have no edges, so the upper triangle
+    # only needs renumbering. At enwiki scale everything else is dropped while Leiden runs.
     nodes0 = np.flatnonzero(connected)
-    local0 = _leiden(graph.induced_subgraph(nodes0.tolist()), resolution)
+    renum = np.cumsum(connected, dtype=np.int64) - 1
+    row, col, data = _upper(w)
+    row, col = renum[row].astype(np.int32), renum[col].astype(np.int32)
+    big = len(row) >= NETWORKIT_MIN_EDGES
+    if big:
+        del w, g
+    local0 = _leiden(len(nodes0), row, col, data, resolution, seed)
+    del row, col, data
     add_level(0, nodes0, local0, -1, 0)
-    print(f"level 0: {local0.max() + 1} communities ({time.time() - t0:.0f}s)", file=sys.stderr)
+    print(f"level 0: {local0.max() + 1} communities, {'networkit' if big else 'igraph'} ({time.time() - t0:.0f}s)",
+          file=sys.stderr)
+    if big:
+        g = load_graph(dump)
+        w = topical_adjacency(g)
 
     for level in range(1, LEVELS):
         next_id = 0
-        parents = [r for r in rows if r["level"] == level - 1]
-        for r in parents:
-            members = np.flatnonzero(membership[level - 1] == r["id"])
+        for pid, members in enumerate(_groups(membership[level - 1])):
             local = np.zeros(len(members), dtype=np.int64)
             if len(members) >= MIN_SPLIT:
-                local = _leiden(graph.induced_subgraph(members.tolist()), resolution)
-            next_id = add_level(level, members, local, r["id"], next_id)
+                sub = w[members][:, members].tocsr()
+                sub.sort_indices()
+                local = _leiden(len(members), *_upper(sub), resolution, seed)
+            next_id = add_level(level, members, local, pid, next_id)
         print(f"level {level}: {next_id} communities ({time.time() - t0:.0f}s)", file=sys.stderr)
+
+    # Names: most distinctive member of each community (see distinctive_order).
+    pr = np.load(dump.build_dir / "metrics" / "pagerank.npy")
+    a = g.adjacency()
+    member_mask = np.zeros(n, dtype=bool)
+    rows: list[dict] = []
+    for level in range(LEVELS):
+        for cid, members in enumerate(_groups(membership[level])):
+            member_mask[members] = True
+            top = distinctive_order(w, a, members, member_mask, pr)[:TOP_TITLES]
+            member_mask[members] = False
+            rows.append({"level": level, "id": cid, "parent": parents[level][cid], "size": len(members),
+                         "label": g.titles[top[0]], "top_titles": [g.titles[i] for i in top]})
+    print(f"names ({time.time() - t0:.0f}s)", file=sys.stderr)
 
     out = dump.build_dir / "communities"
     out.mkdir(parents=True, exist_ok=True)
